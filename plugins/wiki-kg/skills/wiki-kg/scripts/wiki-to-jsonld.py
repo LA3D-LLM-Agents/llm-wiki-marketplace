@@ -214,19 +214,41 @@ def value_to_ref(v, title_uri_map=None):
     return {'@id': title_to_slug(title)}
 
 
+def edge_refs(s, title_uri_map=None):
+    """Return an @id ref for every link in one frontmatter string, in order.
+
+    A string may hold several links, e.g. "[[A]], [[B]]". Each wikilink and
+    each GitHub-wiki link becomes its own ref.
+    """
+    found = [(m.start(), m.group(0)) for m in WIKILINK_RE.finditer(s)]
+    spans = [(m.start(), m.end()) for m in WIKILINK_RE.finditer(s)]
+    for m in GITHUB_LINK_RE.finditer(s):
+        if not any(start <= m.start() < end for start, end in spans):
+            found.append((m.start(), m.group(0)))
+    if not found:
+        # An unclosed "[[Page" still names a target, as it always has.
+        return [value_to_ref(s, title_uri_map)] if '[[' in s else []
+    return [value_to_ref(link, title_uri_map) for _, link in sorted(found)]
+
+
 def process_edge_value(v, title_uri_map=None):
-    """Process a frontmatter edge field value (string or list) to @id refs."""
+    """Process a frontmatter edge field value (string or list) to @id refs.
+
+    One link gives a single ref and several give a list, whether they are
+    written as a YAML list, as one string, or as a mix of the two.
+    """
     if v is None or v == '':
         return None
     if isinstance(v, str):
-        if '[[' in v or GITHUB_LINK_RE.search(v):
-            return value_to_ref(v, title_uri_map)
-        return None
+        refs = edge_refs(v, title_uri_map)
+        if not refs:
+            return None
+        return refs[0] if len(refs) == 1 else refs
     if isinstance(v, list):
         result = []
         for item in v:
-            if isinstance(item, str) and ('[[' in item or GITHUB_LINK_RE.search(item)):
-                result.append(value_to_ref(item, title_uri_map))
+            if isinstance(item, str):
+                result.extend(edge_refs(item, title_uri_map))
         return result if result else None
     return v
 
